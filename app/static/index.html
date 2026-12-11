@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SaniGest Pro</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { background:#f0f7f5; color:#1c2b28; }
+  header { background:linear-gradient(135deg,#0b6e4f,#11998e); color:#fff; padding:28px 24px; }
+  header h1 { font-size:30px; letter-spacing:.5px; }
+  header p { opacity:.9; margin-top:4px; }
+  main { max-width:960px; margin:24px auto; padding:0 16px 48px; }
+  .card { background:#fff; border-radius:14px; padding:22px; margin-bottom:20px;
+          box-shadow:0 2px 10px rgba(11,110,79,.08); }
+  .card h2 { font-size:19px; color:#0b6e4f; margin-bottom:14px; }
+  input, select { width:100%; padding:11px 13px; border:1px solid #cfe3dc; border-radius:9px;
+                  margin-bottom:10px; font-size:15px; }
+  input:focus, select:focus { outline:2px solid #11998e; border-color:transparent; }
+  button { background:#0b6e4f; color:#fff; border:none; padding:11px 22px; border-radius:9px;
+           font-size:15px; cursor:pointer; transition:background .2s; }
+  button:hover { background:#095c42; }
+  button.secundario { background:#e6f2ee; color:#0b6e4f; }
+  .linha { display:flex; gap:10px; flex-wrap:wrap; }
+  .linha > * { flex:1; min-width:160px; }
+  .item { display:flex; justify-content:space-between; align-items:center; gap:10px;
+          padding:12px 14px; border:1px solid #e3efeb; border-radius:10px; margin-bottom:8px; }
+  .item small { color:#5c726c; display:block; }
+  .badge { padding:4px 11px; border-radius:20px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .badge.ok { background:#dcf5e9; color:#0b6e4f; }
+  .badge.alerta { background:#fff3d6; color:#9a6b00; }
+  .badge.vencido { background:#ffe1e1; color:#b3261e; }
+  .check { width:20px; height:20px; accent-color:#0b6e4f; cursor:pointer; }
+  .feito { text-decoration:line-through; color:#8aa79e; }
+  .vazio { color:#8aa79e; font-size:14px; padding:6px 0; }
+  #msg { padding:12px 16px; border-radius:10px; margin-bottom:16px; display:none; font-size:14px; }
+  #msg.sucesso { background:#dcf5e9; color:#0b6e4f; display:block; }
+  #msg.erro { background:#ffe1e1; color:#b3261e; display:block; }
+  footer { text-align:center; color:#8aa79e; font-size:13px; padding:20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ SaniGest Pro</h1>
+  <p>Gestão inteligente de documentos e conformidade sanitária</p>
+</header>
+<main>
+  <div id="msg"></div>
+
+  <section class="card">
+    <h2>⚠️ Documentos vencendo (próximos 30 dias)</h2>
+    <div id="alertas"><p class="vazio">Carregando…</p></div>
+  </section>
+
+  <section class="card">
+    <h2>🏢 Empresas atendidas</h2>
+    <div class="linha">
+      <input id="empresa-nome" placeholder="Nome da empresa">
+      <input id="empresa-cidade" placeholder="Cidade">
+    </div>
+    <button onclick="criarEmpresa()">Cadastrar empresa</button>
+    <div id="empresas" style="margin-top:16px"></div>
+  </section>
+
+  <section class="card">
+    <h2>📄 Novo documento</h2>
+    <select id="doc-empresa"></select>
+    <div class="linha">
+      <input id="doc-nome" placeholder="Ex.: Alvará Sanitário">
+      <input id="doc-vencimento" type="date">
+    </div>
+    <button onclick="criarDocumento()">Adicionar documento</button>
+    <div id="documentos" style="margin-top:16px"></div>
+  </section>
+
+  <section class="card">
+    <h2>✅ Checklist de conformidade</h2>
+    <select id="check-empresa"></select>
+    <div class="linha">
+      <input id="check-descricao" placeholder="Ex.: Verificar caixa de gordura">
+      <button onclick="criarItem()" style="flex:0 0 auto">Adicionar item</button>
+    </div>
+    <div id="checklist" style="margin-top:16px"></div>
+  </section>
+</main>
+<footer>SaniGest Pro — projeto em desenvolvimento</footer>
+
+<script>
+const api = (rota, opcoes={}) => fetch(rota, {headers:{'Content-Type':'application/json'}, ...opcoes})
+  .then(async r => { if(!r.ok) throw new Error((await r.json()).detail || 'Erro'); return r.json(); });
+
+function avisar(texto, tipo='sucesso'){
+  const m = document.getElementById('msg');
+  m.textContent = texto; m.className = tipo;
+  setTimeout(()=> m.className='', 4000);
+}
+
+function badgeVencimento(data){
+  if(!data) return '<span class="badge alerta">sem data</span>';
+  const dias = Math.ceil((new Date(data) - new Date()) / 86400000);
+  if(dias < 0)  return `<span class="badge vencido">vencido há ${-dias}d</span>`;
+  if(dias <= 30) return `<span class="badge alerta">vence em ${dias}d</span>`;
+  return `<span class="badge ok">em dia</span>`;
+}
+
+async function carregarAlertas(){
+  const docs = await api('/documentos/vencendo');
+  document.getElementById('alertas').innerHTML = docs.length
+    ? docs.map(d => `<div class="item"><div><strong>${d.nome}</strong>
+        <small>vencimento: ${d.vencimento.split('-').reverse().join('/')}</small></div>
+        ${badgeVencimento(d.vencimento)}</div>`).join('')
+    : '<p class="vazio">Nenhum documento vencendo. Tudo em dia! 🎉</p>';
+}
+
+async function carregarEmpresas(){
+  const empresas = await api('/empresas');
+  document.getElementById('empresas').innerHTML = empresas.length
+    ? empresas.map(e => `<div class="item"><div><strong>${e.nome}</strong>
+        <small>${e.cidade || ''}</small></div></div>`).join('')
+    : '<p class="vazio">Nenhuma empresa cadastrada ainda.</p>';
+  const opcoes = empresas.map(e => `<option value="${e.id}">${e.nome}</option>`).join('');
+  document.getElementById('doc-empresa').innerHTML = opcoes;
+  document.getElementById('check-empresa').innerHTML = opcoes;
+  carregarDocumentos(); carregarChecklist();
+}
+
+async function criarEmpresa(){
+  const nome = document.getElementById('empresa-nome').value.trim();
+  if(!nome) return avisar('Digite o nome da empresa.', 'erro');
+  await api('/empresas', {method:'POST', body:JSON.stringify({
+    nome, cidade: document.getElementById('empresa-cidade').value.trim() || null})});
+  document.getElementById('empresa-nome').value = '';
+  document.getElementById('empresa-cidade').value = '';
+  avisar('Empresa cadastrada!'); carregarEmpresas();
+}
+
+async function carregarDocumentos(){
+  const id = document.getElementById('doc-empresa').value;
+  const caixa = document.getElementById('documentos');
+  if(!id){ caixa.innerHTML = '<p class="vazio">Cadastre uma empresa primeiro.</p>'; return; }
+  const docs = await api(`/empresas/${id}/documentos`);
+  caixa.innerHTML = docs.length
+    ? docs.map(d => `<div class="item"><div><strong>${d.nome}</strong>
+        <small>${d.data_vencimento ? 'vence em ' + d.data_vencimento.split('-').reverse().join('/') : 'sem data'}</small></div>
+        ${badgeVencimento(d.data_vencimento)}</div>`).join('')
+    : '<p class="vazio">Nenhum documento para esta empresa.</p>';
+}
+
+async function criarDocumento(){
+  const id = document.getElementById('doc-empresa').value;
+  const nome = document.getElementById('doc-nome').value.trim();
+  if(!id || !nome) return avisar('Escolha a empresa e digite o nome do documento.', 'erro');
+  await api(`/empresas/${id}/documentos`, {method:'POST', body:JSON.stringify({
+    nome, data_vencimento: document.getElementById('doc-vencimento').value || null})});
+  document.getElementById('doc-nome').value = '';
+  avisar('Documento adicionado!'); carregarDocumentos(); carregarAlertas();
+}
+
+async function carregarChecklist(){
+  const id = document.getElementById('check-empresa').value;
+  const caixa = document.getElementById('checklist');
+  if(!id){ caixa.innerHTML = '<p class="vazio">Cadastre uma empresa primeiro.</p>'; return; }
+  const itens = await api(`/empresas/${id}/checklist`);
+  caixa.innerHTML = itens.length
+    ? itens.map(i => `<div class="item"><span class="${i.concluido ? 'feito' : ''}">${i.descricao}</span>
+        <input type="checkbox" class="check" ${i.concluido ? 'checked disabled' : ''}
+               onchange="concluirItem(${i.id})"></div>`).join('')
+    : '<p class="vazio">Nenhum item no checklist.</p>';
+}
+
+async function criarItem(){
+  const id = document.getElementById('check-empresa').value;
+  const descricao = document.getElementById('check-descricao').value.trim();
+  if(!id || !descricao) return avisar('Escolha a empresa e digite o item.', 'erro');
+  await api(`/empresas/${id}/checklist`, {method:'POST', body:JSON.stringify({descricao})});
+  document.getElementById('check-descricao').value = '';
+  avisar('Item adicionado!'); carregarChecklist();
+}
+
+async function concluirItem(id){
+  await api(`/checklist/${id}/concluir`, {method:'PATCH'});
+  carregarChecklist();
+}
+
+document.getElementById('doc-empresa').onchange = carregarDocumentos;
+document.getElementById('check-empresa').onchange = carregarChecklist;
+carregarAlertas(); carregarEmpresas();
+</script>
+</body>
+</html>
